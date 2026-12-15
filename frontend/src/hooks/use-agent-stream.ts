@@ -155,6 +155,21 @@ export function useAgentStream() {
           signal: controller.signal,
         });
 
+        if (res.status === 422) {
+          // Rejected before streaming (e.g. prompt over MAX_PROMPT_LENGTH): drop the submission
+          // and its empty placeholder so later sends are not blocked, and show the server's reason.
+          setMessages(messages);
+          let detail = "";
+          try {
+            const body: unknown = await res.json();
+            const value = (body as { detail?: unknown } | null)?.detail;
+            if (typeof value === "string") detail = value;
+          } catch {
+            // Non-JSON error body: fall back to the status message.
+          }
+          throw new Error(detail || `Request failed (${res.status})`);
+        }
+
         if (!res.ok || !res.body) {
           throw new Error(`Request failed (${res.status})`);
         }
