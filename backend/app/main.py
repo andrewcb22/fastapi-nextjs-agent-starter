@@ -180,8 +180,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/chat/stream")
     async def chat_stream(payload: ChatStreamRequest) -> StreamingResponse:
+        # Only the new prompt (the latest user turn) is checked, so a history saved under an
+        # older or larger limit keeps working.
         limit = runtime.max_prompt_length
-        if any(m.role == "user" and len(m.content) > limit for m in payload.messages):
+        prompt = next((m.content for m in reversed(payload.messages) if m.role == "user"), "")
+        if len(prompt) > limit:
             raise HTTPException(
                 status_code=422,
                 detail=f"Prompt is too long: the maximum is {limit} characters (MAX_PROMPT_LENGTH).",

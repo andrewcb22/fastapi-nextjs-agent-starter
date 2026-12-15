@@ -72,7 +72,7 @@ Copy `.env.example` to `.env`:
 | `LLM_MODEL` | `gpt-4o-mini` | Model ID sent to the provider |
 | `RATE_LIMIT_REQUESTS` | `60` | Max requests per IP per window |
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Sliding window duration in seconds |
-| `MAX_PROMPT_LENGTH` | `8000` | Longest user message (characters) `/api/chat/stream` accepts; longer ones get HTTP 422 |
+| `MAX_PROMPT_LENGTH` | `8000` | Longest new user message (characters, 1–16000) `/api/chat/stream` accepts; longer ones get HTTP 422 |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | Backend base URL used by Next.js |
 
 ## Local Ollama Setup
