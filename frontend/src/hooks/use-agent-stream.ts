@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AgentSSEEvent, ChatItem, ToolTrace } from "@/lib/sse";
+import { feedSSEBuffer, type ChatItem, type ToolTrace } from "@/lib/sse";
+
+// Re-exported for existing callers; the parser lives in lib/sse.ts.
+export { parseSSEBlock } from "@/lib/sse";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const STORAGE_KEY = "fastapi-nextjs-agent-starter:messages:v1";
@@ -28,21 +31,6 @@ function isValidChatItem(item: unknown): item is ChatItem {
     (candidate.tools === undefined ||
       (Array.isArray(candidate.tools) && candidate.tools.every(isValidToolTrace)))
   );
-}
-
-export function parseSSEBlock(block: string): AgentSSEEvent | null {
-  let event = "message";
-  let dataLine = "";
-  for (const line of block.split(/\r?\n/)) {
-    if (line.startsWith("event:")) event = line.slice(6).trim();
-    else if (line.startsWith("data:")) dataLine += line.slice(5).trim();
-  }
-  if (!dataLine) return null;
-  try {
-    return { event, data: JSON.parse(dataLine) } as AgentSSEEvent;
-  } catch {
-    return null;
-  }
 }
 
 export function useAgentStream() {
@@ -181,15 +169,10 @@ export function useAgentStream() {
         while (true) {
           const { value, done } = await reader.read();
           if (done) break;
-          buffer += decoder.decode(value, { stream: true });
+          const { events, rest } = feedSSEBuffer(buffer, decoder.decode(value, { stream: true }));
+          buffer = rest;
 
-          const blocks = buffer.split(/\r?\n\r?\n/);
-          buffer = blocks.pop() ?? "";
-
-          for (const block of blocks) {
-            const parsed = parseSSEBlock(block);
-            if (!parsed) continue;
-
+          for (const parsed of events) {
             if (parsed.event === "token") {
               setMessages((prev) =>
                 prev.map((m) =>
