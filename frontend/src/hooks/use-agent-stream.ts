@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { feedSSEBuffer, type ChatItem, type ToolTrace } from "@/lib/sse";
 
 // Re-exported for existing callers; the parser lives in lib/sse.ts.
@@ -39,6 +39,7 @@ export function useAgentStream() {
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const hasHydratedRef = useRef(false);
+  const messagesRef = useRef<ChatItem[]>([]);
 
   useEffect(() => {
     try {
@@ -58,6 +59,10 @@ export function useAgentStream() {
       hasHydratedRef.current = true;
     }
   }, []);
+
+  useLayoutEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   useEffect(() => {
     if (!hasHydratedRef.current || isStreaming) return;
@@ -125,7 +130,7 @@ export function useAgentStream() {
       setError(null);
       const userMsg: ChatItem = { id: crypto.randomUUID(), role: "user", content: trimmed };
       const assistantId = crypto.randomUUID();
-      const nextHistory = [...messages, userMsg];
+      const nextHistory = [...messagesRef.current, userMsg];
 
       setMessages([...nextHistory, { id: assistantId, role: "assistant", content: "", tools: [] }]);
       setIsStreaming(true);
@@ -146,7 +151,9 @@ export function useAgentStream() {
         if (res.status === 422) {
           // Rejected before streaming (e.g. prompt over MAX_PROMPT_LENGTH): drop the submission
           // and its empty placeholder so later sends are not blocked, and show the server's reason.
-          setMessages(messages);
+          setMessages((current) =>
+            current.filter((message) => message.id !== userMsg.id && message.id !== assistantId),
+          );
           let detail = "";
           try {
             const body: unknown = await res.json();
@@ -215,11 +222,15 @@ export function useAgentStream() {
           setError(err instanceof Error ? err.message : "Streaming error");
         }
       } finally {
-        abortRef.current = null;
-        setIsStreaming(false);
+        // A stopped request may finish after a newer send has installed its controller.
+        // Only the request that still owns the ref may clear it or end streaming state.
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+          setIsStreaming(false);
+        }
       }
     },
-    [isStreaming, messages],
+    [isStreaming],
   );
 
   return { messages, isStreaming, error, send, stop, clear };
